@@ -3,5 +3,8 @@ data/
 logs/
 *.json
 !.claude/settings.json
+# Allow test fixtures to be committed despite the *.json rule above
+!tests/fixtures/*.json
 __pycache__/
 *.pyc
+.pytest_cache/

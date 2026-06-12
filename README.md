@@ -1,5 +1,8 @@
 # japan-trends-pipeline
 
+[![CI](https://github.com/ShuntaShimizu/japan-trends-pipeline/actions/workflows/ci.yml/badge.svg)](https://github.com/ShuntaShimizu/japan-trends-pipeline/actions/workflows/ci.yml)
+[![Parser health check](https://github.com/ShuntaShimizu/japan-trends-pipeline/actions/workflows/parser-health.yml/badge.svg)](https://github.com/ShuntaShimizu/japan-trends-pipeline/actions/workflows/parser-health.yml)
+
 **X (Twitter) Japan trends → category & affiliate-score analysis → Instagram post generation — built and operated entirely with [Claude Code](https://docs.anthropic.com/en/docs/claude-code).**
 
 A small, production-grade Python pipeline that scrapes the current Japanese X (Twitter) trends, classifies and scores each trend, and generates ready-to-post Instagram captions and hashtags (optionally written by the Claude API, with a template fallback).
@@ -150,6 +153,17 @@ Fetched data, analysis results, generated posts, and logs are git-ignored — on
 
 ---
 
+## Testing
+
+```bash
+pip install pytest
+pytest tests/ -v
+```
+
+All tests run offline — no network access or API keys required.
+
+---
+
 ## Real-world use
 
 This pipeline powers the Instagram account **[@daily_tekitoryori](https://www.instagram.com/daily_tekitoryori/)**, where it runs daily in production. The OSS version here is genericized (`POST_ACCOUNT_HANDLE`) so you can point it at your own account.
@@ -201,6 +215,15 @@ python analyze_trends.py    # 分析・スコアリング
 python generate_post.py     # 投稿文生成
 run_trends.bat              # 3ステップを一括実行
 ```
+
+### テスト
+
+```bash
+pip install pytest
+pytest tests/ -v
+```
+
+オフラインで実行可能 — ネットワークアクセス・APIキー不要。
 
 ### 実運用
 
