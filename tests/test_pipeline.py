@@ -1,0 +1,238 @@
+"""
+Offline tests for analyze_trends.py and generate_post.py.
+
+All subprocesses run with cwd set to a temporary directory that contains
+the required input files, mirroring how the scripts are normally invoked
+from the repo root.  Network access is never performed.
+"""
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+from glob import glob
+from pathlib import Path
+
+import pytest
+
+# ---------------------------------------------------------------------------
+# Paths
+# ---------------------------------------------------------------------------
+REPO_ROOT = Path(__file__).parent.parent.resolve()
+ANALYZE_SCRIPT = REPO_ROOT / "analyze_trends.py"
+GENERATE_SCRIPT = REPO_ROOT / "generate_post.py"
+FIXTURE = Path(__file__).parent / "fixtures" / "trends_sample.json"
+
+
+def _run(script: Path, tmpdir: Path, extra_env: dict | None = None) -> subprocess.CompletedProcess:
+    """Run a pipeline script inside *tmpdir* and return the result."""
+    env = os.environ.copy()
+    # Guarantee UTF-8 output on Windows (avoids cp932 decode errors)
+    env["PYTHONIOENCODING"] = "utf-8"
+    if extra_env:
+        env.update(extra_env)
+    return subprocess.run(
+        [sys.executable, str(script)],
+        cwd=str(tmpdir),
+        env=env,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+    )
+
+
+# ===========================================================================
+# Helpers / fixtures
+# ===========================================================================
+
+
+@pytest.fixture()
+def tmp_with_trends(tmp_path):
+    """A temporary directory pre-populated with trends_data/trends_sample.json."""
+    trends_dir = tmp_path / "trends_data"
+    trends_dir.mkdir()
+    shutil.copy(FIXTURE, trends_dir / "trends_20260601_1000.json")
+    return tmp_path
+
+
+@pytest.fixture()
+def tmp_with_analysis(tmp_path):
+    """A temporary directory pre-populated with a minimal analysis_result.json."""
+    analysis = {
+        "analyzed_at": "2026-06-01 10:00",
+        "source_timestamp": "20260601_1000",
+        "keywords": [
+            {"keyword": "ラーメン", "category": "グルメ", "affiliate_score": 8},
+            {"keyword": "サッカー日本代表", "category": "スポーツ", "affiliate_score": 5},
+            {"keyword": "新作スイーツ", "category": "グルメ", "affiliate_score": 9},
+        ],
+        "category_summary": {"グルメ": 2, "スポーツ": 1},
+        "top_affiliate": [
+            {"keyword": "新作スイーツ", "category": "グルメ", "affiliate_score": 9},
+            {"keyword": "ラーメン", "category": "グルメ", "affiliate_score": 8},
+            {"keyword": "サッカー日本代表", "category": "スポーツ", "affiliate_score": 5},
+        ],
+    }
+    out = tmp_path / "analysis_result.json"
+    out.write_text(json.dumps(analysis, ensure_ascii=False, indent=2), encoding="utf-8")
+    return tmp_path
+
+
+# ===========================================================================
+# analyze_trends.py tests
+# ===========================================================================
+
+
+class TestAnalyzeTrends:
+    def test_analysis_result_created(self, tmp_with_trends):
+        """analyze_trends.py writes analysis_result.json in cwd."""
+        result = _run(ANALYZE_SCRIPT, tmp_with_trends)
+        assert result.returncode == 0, f"analyze_trends.py failed:\n{result.stderr}"
+        assert (tmp_with_trends / "analysis_result.json").exists()
+
+    def test_output_has_required_keys(self, tmp_with_trends):
+        _run(ANALYZE_SCRIPT, tmp_with_trends)
+        data = json.loads((tmp_with_trends / "analysis_result.json").read_text(encoding="utf-8"))
+        for key in ("analyzed_at", "source_timestamp", "keywords", "category_summary", "top_affiliate"):
+            assert key in data, f"Missing key: {key}"
+
+    def test_scores_within_range(self, tmp_with_trends):
+        _run(ANALYZE_SCRIPT, tmp_with_trends)
+        data = json.loads((tmp_with_trends / "analysis_result.json").read_text(encoding="utf-8"))
+        for kw in data["keywords"]:
+            score = kw["affiliate_score"]
+            assert 0 <= score <= 10, f"Score out of range for {kw['keyword']}: {score}"
+
+    def test_ramen_is_gourmet(self, tmp_with_trends):
+        """ラーメン must be classified as グルメ."""
+        _run(ANALYZE_SCRIPT, tmp_with_trends)
+        data = json.loads((tmp_with_trends / "analysis_result.json").read_text(encoding="utf-8"))
+        ramen = next((k for k in data["keywords"] if k["keyword"] == "ラーメン"), None)
+        assert ramen is not None, "ラーメン not found in keywords"
+        assert ramen["category"] == "グルメ", f"Expected グルメ, got {ramen['category']}"
+
+    def test_election_is_politics(self, tmp_with_trends):
+        """選挙速報 must be classified as 政治."""
+        _run(ANALYZE_SCRIPT, tmp_with_trends)
+        data = json.loads((tmp_with_trends / "analysis_result.json").read_text(encoding="utf-8"))
+        senkyo = next((k for k in data["keywords"] if k["keyword"] == "選挙速報"), None)
+        assert senkyo is not None, "選挙速報 not found in keywords"
+        assert senkyo["category"] == "政治", f"Expected 政治, got {senkyo['category']}"
+
+    def test_soccer_is_sports(self, tmp_with_trends):
+        """サッカー日本代表 must be classified as スポーツ."""
+        _run(ANALYZE_SCRIPT, tmp_with_trends)
+        data = json.loads((tmp_with_trends / "analysis_result.json").read_text(encoding="utf-8"))
+        soccer = next((k for k in data["keywords"] if k["keyword"] == "サッカー日本代表"), None)
+        assert soccer is not None, "サッカー日本代表 not found in keywords"
+        assert soccer["category"] == "スポーツ", f"Expected スポーツ, got {soccer['category']}"
+
+    def test_boost_word_increases_score(self, tmp_with_trends):
+        """新作スイーツ (グルメ base=8, boost 新作+1) must score >= 9."""
+        _run(ANALYZE_SCRIPT, tmp_with_trends)
+        data = json.loads((tmp_with_trends / "analysis_result.json").read_text(encoding="utf-8"))
+        item = next((k for k in data["keywords"] if k["keyword"] == "新作スイーツ"), None)
+        assert item is not None, "新作スイーツ not found"
+        assert item["affiliate_score"] >= 9, f"Expected >=9, got {item['affiliate_score']}"
+
+    def test_source_timestamp_preserved(self, tmp_with_trends):
+        _run(ANALYZE_SCRIPT, tmp_with_trends)
+        data = json.loads((tmp_with_trends / "analysis_result.json").read_text(encoding="utf-8"))
+        assert data["source_timestamp"] == "20260601_1000"
+
+    def test_top_affiliate_is_list(self, tmp_with_trends):
+        _run(ANALYZE_SCRIPT, tmp_with_trends)
+        data = json.loads((tmp_with_trends / "analysis_result.json").read_text(encoding="utf-8"))
+        assert isinstance(data["top_affiliate"], list)
+        assert len(data["top_affiliate"]) > 0
+
+    def test_keyword_count_matches_fixture(self, tmp_with_trends):
+        """Fixture has 20 top_trends — all 20 must appear in keywords."""
+        _run(ANALYZE_SCRIPT, tmp_with_trends)
+        data = json.loads((tmp_with_trends / "analysis_result.json").read_text(encoding="utf-8"))
+        assert len(data["keywords"]) == 20
+
+
+# ===========================================================================
+# generate_post.py tests
+# ===========================================================================
+
+
+class TestGeneratePost:
+    def _run_generate(self, tmpdir: Path, handle: str = "testacct") -> subprocess.CompletedProcess:
+        return _run(
+            GENERATE_SCRIPT,
+            tmpdir,
+            extra_env={
+                "POST_ACCOUNT_HANDLE": handle,
+                # Force template fallback — explicitly remove the key
+                "ANTHROPIC_API_KEY": "",
+            },
+        )
+
+    def test_post_file_created(self, tmp_with_analysis):
+        result = self._run_generate(tmp_with_analysis)
+        assert result.returncode == 0, f"generate_post.py failed:\n{result.stderr}"
+        posts = list((tmp_with_analysis / "data").glob("post_*.json"))
+        assert len(posts) == 1, f"Expected 1 post file, found {len(posts)}"
+
+    def test_account_field(self, tmp_with_analysis):
+        self._run_generate(tmp_with_analysis)
+        post_file = next((tmp_with_analysis / "data").glob("post_*.json"))
+        data = json.loads(post_file.read_text(encoding="utf-8"))
+        assert data["account"] == "@testacct", f"Expected @testacct, got {data['account']}"
+
+    def test_brand_hashtag_in_tags(self, tmp_with_analysis):
+        self._run_generate(tmp_with_analysis)
+        post_file = next((tmp_with_analysis / "data").glob("post_*.json"))
+        data = json.loads(post_file.read_text(encoding="utf-8"))
+        for post in data["posts"]:
+            assert "#testacct" in post["hashtags"], (
+                f"#testacct not found in hashtags for rank {post['rank']}: {post['hashtags']}"
+            )
+
+    def test_posts_count(self, tmp_with_analysis):
+        """Should produce 1–3 posts (fixture has exactly 3 top_affiliate items)."""
+        self._run_generate(tmp_with_analysis)
+        post_file = next((tmp_with_analysis / "data").glob("post_*.json"))
+        data = json.loads(post_file.read_text(encoding="utf-8"))
+        assert 1 <= len(data["posts"]) <= 3
+
+    def test_caption_nonempty(self, tmp_with_analysis):
+        self._run_generate(tmp_with_analysis)
+        post_file = next((tmp_with_analysis / "data").glob("post_*.json"))
+        data = json.loads(post_file.read_text(encoding="utf-8"))
+        for post in data["posts"]:
+            assert post["caption"].strip(), f"Empty caption for rank {post['rank']}"
+
+    def test_generated_by_template(self, tmp_with_analysis):
+        """Without ANTHROPIC_API_KEY, generated_by must be 'template'."""
+        self._run_generate(tmp_with_analysis)
+        post_file = next((tmp_with_analysis / "data").glob("post_*.json"))
+        data = json.loads(post_file.read_text(encoding="utf-8"))
+        for post in data["posts"]:
+            assert post["generated_by"] == "template", (
+                f"Expected template, got {post['generated_by']} for rank {post['rank']}"
+            )
+
+    def test_required_post_keys(self, tmp_with_analysis):
+        self._run_generate(tmp_with_analysis)
+        post_file = next((tmp_with_analysis / "data").glob("post_*.json"))
+        data = json.loads(post_file.read_text(encoding="utf-8"))
+        required_keys = {"rank", "keyword", "category", "affiliate_score", "caption", "hashtags", "character_count", "generated_by"}
+        for post in data["posts"]:
+            missing = required_keys - set(post.keys())
+            assert not missing, f"Missing keys in post rank {post['rank']}: {missing}"
+
+    def test_missing_analysis_exits_nonzero(self, tmp_path):
+        """generate_post.py must exit non-zero when analysis_result.json is absent."""
+        result = self._run_generate(tmp_path)
+        assert result.returncode != 0
+
+    def test_output_has_top_level_keys(self, tmp_with_analysis):
+        self._run_generate(tmp_with_analysis)
+        post_file = next((tmp_with_analysis / "data").glob("post_*.json"))
+        data = json.loads(post_file.read_text(encoding="utf-8"))
+        for key in ("generated_at", "source_analyzed_at", "account", "posts"):
+            assert key in data, f"Missing top-level key: {key}"
