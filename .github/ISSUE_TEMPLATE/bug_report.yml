@@ -1,0 +1,62 @@
+name: Bug report
+description: "Something is broken / バグ報告"
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to file a bug report!
+        バグ報告ありがとうございます。できるだけ詳しく記載してください。
+
+  - type: textarea
+    id: description
+    attributes:
+      label: Description
+      description: "What went wrong? / 何が起きましたか？"
+      placeholder: "A clear description of the bug."
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: "再現手順"
+      placeholder: |
+        1. Run `python fetch_trends.py`
+        2. ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behaviour
+      description: "期待する動作"
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behaviour / error output
+      description: "実際の動作・エラー出力"
+      render: text
+    validations:
+      required: true
+
+  - type: input
+    id: python-version
+    attributes:
+      label: Python version
+      placeholder: "e.g. 3.12.3"
+    validations:
+      required: false
+
+  - type: input
+    id: os
+    attributes:
+      label: OS
+      placeholder: "e.g. Windows 11, Ubuntu 22.04"
+    validations:
+      required: false

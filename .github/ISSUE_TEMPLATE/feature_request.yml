@@ -1,0 +1,42 @@
+name: Feature request
+description: "Suggest an improvement or new feature / 機能リクエスト"
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Have an idea? We'd love to hear it!
+        アイデアをお聞かせください。
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or motivation
+      description: "解決したい課題・背景"
+      placeholder: "I'm always frustrated when…"
+    validations:
+      required: true
+
+  - type: textarea
+    id: solution
+    attributes:
+      label: Proposed solution
+      description: "提案する解決策"
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: "検討した代替案（任意）"
+    validations:
+      required: false
+
+  - type: textarea
+    id: additional
+    attributes:
+      label: Additional context
+      description: "その他補足情報（任意）"
+    validations:
+      required: false

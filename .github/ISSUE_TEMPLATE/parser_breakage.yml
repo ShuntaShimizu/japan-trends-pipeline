@@ -1,0 +1,60 @@
+name: Parser breakage
+description: "trends24.in のHTML構造が変わってパーサーが壊れた / The trends24.in scraper is broken"
+labels: ["parser-breakage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Use this template when `fetch_trends.py` stops working because the HTML
+        structure of `trends24.in/japan/` has changed.
+
+        `fetch_trends.py` が動かなくなった場合にこのテンプレートを使ってください。
+
+  - type: input
+    id: date
+    attributes:
+      label: Date first observed (観測日)
+      placeholder: "e.g. 2026-06-01"
+    validations:
+      required: true
+
+  - type: textarea
+    id: error
+    attributes:
+      label: Error output / エラー出力
+      description: "Paste the stderr / stdout from fetch_trends.py"
+      render: text
+    validations:
+      required: true
+
+  - type: textarea
+    id: selector
+    attributes:
+      label: Which selector broke? / 壊れたセレクタ
+      description: "e.g. `.trend-data-container` was not found"
+      placeholder: |
+        - `.trend-data-container` — container not found
+        - `.trend-link` — links missing inside container
+        - `.trend-stats-container li` — long-running trends gone
+    validations:
+      required: false
+
+  - type: textarea
+    id: html-sample
+    attributes:
+      label: Fetched HTML sample (抜粋HTML)
+      description: |
+        Paste a relevant excerpt of the HTML returned by trends24.in/japan/
+        so maintainers can identify the new selector.
+        HTMLの関連部分を貼り付けてください。
+      render: html
+    validations:
+      required: false
+
+  - type: textarea
+    id: fix-suggestion
+    attributes:
+      label: Suggested fix (修正案)
+      description: "If you have a proposed selector update, describe it here. / 修正案があれば記載してください。"
+    validations:
+      required: false
