@@ -1,0 +1,7 @@
+trends_data/
+data/
+logs/
+*.json
+!.claude/settings.json
+__pycache__/
+*.pyc
