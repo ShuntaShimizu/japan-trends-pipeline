@@ -3,14 +3,21 @@
 ## 定数
 
 ```python
-URL     = "https://trends24.in/japan/"
-TIMEOUT = 15  # 秒
-HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
+URL          = "https://trends24.in/japan/"
+TIMEOUT      = _env_int("TRENDS_TIMEOUT", 15)  # 秒。環境変数で上書き可（無効値は無視）
+MAX_ATTEMPTS = 2   # 合計試行回数（=1回リトライ）
+RETRY_WAIT   = 2   # リトライ間隔（秒）
 ```
+
+`TRENDS_TIMEOUT` が非数値・0以下・空文字の場合はデフォルト値（15）にフォールバックし、
+インポート時クラッシュを防ぐ（`_env_int` ヘルパーを使用）。
+
+タイムアウト・接続エラー・HTTP 5xx 時は `RETRY_WAIT` 秒あけて最大 `MAX_ATTEMPTS` 回まで再試行する。
+HTTP 4xx 時はリトライせず即座に `None` を返す。
 
 ## 処理フロー
 
-1. `requests.get(URL, headers=HEADERS, timeout=TIMEOUT)` で取得
+1. `requests.get(URL, headers=headers, timeout=TIMEOUT)` で取得
 2. `response.content.decode("utf-8", errors="replace")` で UTF-8 デコード
 3. BeautifulSoup でパース
 4. `.trend-data-container` 内の `.trend-link` からトレンドワード抽出（上位20件）
@@ -31,8 +38,11 @@ HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/
 
 | 状況 | 処理 |
 |---|---|
-| タイムアウト（15秒超過） | stderr に出力 → `None` 返却 |
-| `RequestException`（接続失敗等） | stderr に出力 → `None` 返却 |
+| タイムアウト（`Timeout`）| エラーログ → リトライ（最大 `MAX_ATTEMPTS` 回） |
+| 接続エラー（`ConnectionError`）| エラーログ → リトライ（最大 `MAX_ATTEMPTS` 回） |
+| HTTP 5xx（サーバエラー）| エラーログ → リトライ（最大 `MAX_ATTEMPTS` 回） |
+| HTTP 4xx（クライアントエラー）| エラーログ → 即リトライなし → `None` 返却 |
+| 全試行失敗 | `None` 返却 |
 | `.trend-data-container` 未検出 | stderr に出力 → `None` 返却 |
 
 `None` が返った場合、`__main__` ブロックで `sys.exit(1)` を呼び出す。
