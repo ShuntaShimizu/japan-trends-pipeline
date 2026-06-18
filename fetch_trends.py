@@ -4,6 +4,7 @@ from bs4 import BeautifulSoup
 from datetime import datetime
 import os
 import sys
+import time
 
 try:
     from fake_useragent import UserAgent
@@ -17,7 +18,9 @@ except Exception:
 sys.stdout.reconfigure(encoding="utf-8")
 sys.stderr.reconfigure(encoding="utf-8")
 
-TIMEOUT = 15
+TIMEOUT = int(os.environ.get("TRENDS_TIMEOUT", "15"))
+MAX_RETRIES = 2  # 一時的なネットワーク障害時の試行回数
+RETRY_WAIT = 2   # リトライ間隔（秒）
 URL = "https://trends24.in/japan/"
 
 
@@ -33,14 +36,23 @@ def _log(message: str, level: str = "INFO") -> None:
 def fetch_trends() -> dict | None:
     headers = {"User-Agent": _get_ua()}
     _log(f"UA: {headers['User-Agent'][:60]}...")
-    try:
-        response = requests.get(URL, headers=headers, timeout=TIMEOUT)
-        response.raise_for_status()
-    except requests.exceptions.Timeout:
-        _log(f"タイムアウト ({TIMEOUT}秒)", "ERROR")
-        return None
-    except requests.exceptions.RequestException as e:
-        _log(f"リクエスト失敗 — {e}", "ERROR")
+
+    response = None
+    for attempt in range(1, MAX_RETRIES + 1):
+        try:
+            response = requests.get(URL, headers=headers, timeout=TIMEOUT)
+            response.raise_for_status()
+            break
+        except requests.exceptions.Timeout:
+            _log(f"タイムアウト ({TIMEOUT}秒) [{attempt}/{MAX_RETRIES}]", "ERROR")
+            response = None
+        except requests.exceptions.RequestException as e:
+            _log(f"リクエスト失敗 — {e} [{attempt}/{MAX_RETRIES}]", "ERROR")
+            response = None
+        if attempt < MAX_RETRIES:
+            time.sleep(RETRY_WAIT)
+
+    if response is None:
         return None
 
     content = response.content.decode("utf-8", errors="replace")

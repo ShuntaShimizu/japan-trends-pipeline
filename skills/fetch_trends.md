@@ -3,10 +3,14 @@
 ## 定数
 
 ```python
-URL     = "https://trends24.in/japan/"
-TIMEOUT = 15  # 秒
-HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
+URL         = "https://trends24.in/japan/"
+TIMEOUT     = int(os.environ.get("TRENDS_TIMEOUT", "15"))  # 秒。環境変数で上書き可
+MAX_RETRIES = 2   # 一時的なネットワーク障害時の試行回数
+RETRY_WAIT  = 2   # リトライ間隔（秒）
+HEADERS     = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
 ```
+
+タイムアウト/接続失敗時は `RETRY_WAIT` 秒あけて最大 `MAX_RETRIES` 回まで再試行する。
 
 ## 処理フロー
 
