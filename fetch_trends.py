@@ -1,4 +1,4 @@
-﻿import json
+import json
 import requests
 from bs4 import BeautifulSoup
 from datetime import datetime
@@ -18,9 +18,21 @@ except Exception:
 sys.stdout.reconfigure(encoding="utf-8")
 sys.stderr.reconfigure(encoding="utf-8")
 
-TIMEOUT = int(os.environ.get("TRENDS_TIMEOUT", "15"))
-MAX_RETRIES = 2  # 一時的なネットワーク障害時の試行回数
-RETRY_WAIT = 2   # リトライ間隔（秒）
+
+def _env_int(name: str, default: int) -> int:
+    raw = os.environ.get(name)
+    if raw is None:
+        return default
+    try:
+        value = int(raw)
+    except ValueError:
+        return default
+    return value if value > 0 else default
+
+
+TIMEOUT = _env_int("TRENDS_TIMEOUT", 15)
+MAX_ATTEMPTS = 2  # 合計試行回数（=1回リトライ）
+RETRY_WAIT = 2    # リトライ間隔（秒）
 URL = "https://trends24.in/japan/"
 
 
@@ -38,18 +50,21 @@ def fetch_trends() -> dict | None:
     _log(f"UA: {headers['User-Agent'][:60]}...")
 
     response = None
-    for attempt in range(1, MAX_RETRIES + 1):
+    for attempt in range(1, MAX_ATTEMPTS + 1):
         try:
-            response = requests.get(URL, headers=headers, timeout=TIMEOUT)
-            response.raise_for_status()
-            break
-        except requests.exceptions.Timeout:
-            _log(f"タイムアウト ({TIMEOUT}秒) [{attempt}/{MAX_RETRIES}]", "ERROR")
-            response = None
-        except requests.exceptions.RequestException as e:
-            _log(f"リクエスト失敗 — {e} [{attempt}/{MAX_RETRIES}]", "ERROR")
-            response = None
-        if attempt < MAX_RETRIES:
+            resp = requests.get(URL, headers=headers, timeout=TIMEOUT)
+        except (requests.exceptions.Timeout, requests.exceptions.ConnectionError) as e:
+            _log(f"接続失敗 — {e} [{attempt}/{MAX_ATTEMPTS}]", "ERROR")
+        else:
+            if resp.status_code >= 500:
+                _log(f"サーバエラー {resp.status_code} [{attempt}/{MAX_ATTEMPTS}]", "ERROR")
+            elif resp.status_code >= 400:
+                _log(f"クライアントエラー {resp.status_code}（リトライしない）", "ERROR")
+                return None
+            else:
+                response = resp
+                break
+        if attempt < MAX_ATTEMPTS:
             time.sleep(RETRY_WAIT)
 
     if response is None:

@@ -16,6 +16,10 @@ from pathlib import Path
 
 import pytest
 
+# Ensure fetch_trends is importable from repo root
+if str(Path(__file__).parent.parent.resolve()) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).parent.parent.resolve()))
+
 # ---------------------------------------------------------------------------
 # Paths
 # ---------------------------------------------------------------------------
@@ -236,3 +240,146 @@ class TestGeneratePost:
         data = json.loads(post_file.read_text(encoding="utf-8"))
         for key in ("generated_at", "source_analyzed_at", "account", "posts"):
             assert key in data, f"Missing top-level key: {key}"
+
+
+# ===========================================================================
+# fetch_trends.py resilience tests  (offline, no network, no real sleeps)
+# ===========================================================================
+
+import requests as _requests  # noqa: E402 — used only for fake classes below
+import fetch_trends as _ft    # noqa: E402
+
+
+class _FakeResponse:
+    """Minimal stand-in for requests.Response (Fix 2 checks status_code directly)."""
+    def __init__(self, status_code: int, content: bytes = b""):
+        self.status_code = status_code
+        self.content = content
+
+    def raise_for_status(self):  # pragma: no cover — not called by new code
+        pass
+
+
+_MINIMAL_HTML = (
+    b'<html><body>'
+    b'<div class="trend-data-container">'
+    b'<a class="trend-link">X</a>'
+    b'</div></body></html>'
+)
+
+
+class TestFetchResilience:
+    # -----------------------------------------------------------------------
+    # Fix 1: _env_int
+    # -----------------------------------------------------------------------
+    def test_env_int_none_returns_default(self, monkeypatch):
+        monkeypatch.delenv("TRENDS_TIMEOUT", raising=False)
+        assert _ft._env_int("TRENDS_TIMEOUT", 15) == 15
+
+    def test_env_int_empty_string_returns_default(self, monkeypatch):
+        monkeypatch.setenv("TRENDS_TIMEOUT", "")
+        assert _ft._env_int("TRENDS_TIMEOUT", 15) == 15
+
+    def test_env_int_non_numeric_returns_default(self, monkeypatch):
+        monkeypatch.setenv("TRENDS_TIMEOUT", "abc")
+        assert _ft._env_int("TRENDS_TIMEOUT", 15) == 15
+
+    def test_env_int_bad_suffix_returns_default(self, monkeypatch):
+        monkeypatch.setenv("TRENDS_TIMEOUT", "20s")
+        assert _ft._env_int("TRENDS_TIMEOUT", 15) == 15
+
+    def test_env_int_zero_returns_default(self, monkeypatch):
+        monkeypatch.setenv("TRENDS_TIMEOUT", "0")
+        assert _ft._env_int("TRENDS_TIMEOUT", 15) == 15
+
+    def test_env_int_negative_returns_default(self, monkeypatch):
+        monkeypatch.setenv("TRENDS_TIMEOUT", "-5")
+        assert _ft._env_int("TRENDS_TIMEOUT", 15) == 15
+
+    def test_env_int_valid_returns_parsed(self, monkeypatch):
+        monkeypatch.setenv("TRENDS_TIMEOUT", "30")
+        assert _ft._env_int("TRENDS_TIMEOUT", 15) == 30
+
+    # -----------------------------------------------------------------------
+    # Fix 2: 4xx → return None, no retry
+    # -----------------------------------------------------------------------
+    def test_4xx_returns_none_no_retry(self, monkeypatch, tmp_path):
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setattr(_ft, "time", type(sys)("time"))
+        _ft.time.sleep = lambda _: None  # type: ignore[attr-defined]
+
+        call_count = 0
+
+        def fake_get(*args, **kwargs):
+            nonlocal call_count
+            call_count += 1
+            return _FakeResponse(404)
+
+        monkeypatch.setattr(_ft.requests, "get", fake_get)
+        result = _ft.fetch_trends()
+        assert result is None
+        assert call_count == 1, f"Expected 1 call (no retry on 4xx), got {call_count}"
+
+    # -----------------------------------------------------------------------
+    # Fix 2 + retry: first Timeout, then 200 with parseable HTML → success
+    # -----------------------------------------------------------------------
+    def test_retry_on_timeout_then_success(self, monkeypatch, tmp_path):
+        monkeypatch.chdir(tmp_path)
+
+        sleep_calls = []
+        monkeypatch.setattr(_ft.time, "sleep", lambda s: sleep_calls.append(s))
+
+        call_count = 0
+
+        def fake_get(*args, **kwargs):
+            nonlocal call_count
+            call_count += 1
+            if call_count == 1:
+                raise _requests.exceptions.Timeout("timed out")
+            return _FakeResponse(200, _MINIMAL_HTML)
+
+        monkeypatch.setattr(_ft.requests, "get", fake_get)
+        result = _ft.fetch_trends()
+        assert result is not None, "Expected successful dict on second attempt"
+        assert isinstance(result, dict)
+        assert call_count == 2
+        # One sleep between attempts
+        assert len(sleep_calls) == 1
+
+    # -----------------------------------------------------------------------
+    # All attempts raise Timeout → None, called MAX_ATTEMPTS times
+    # -----------------------------------------------------------------------
+    def test_all_timeout_returns_none(self, monkeypatch, tmp_path):
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setattr(_ft.time, "sleep", lambda _: None)
+
+        call_count = 0
+
+        def fake_get(*args, **kwargs):
+            nonlocal call_count
+            call_count += 1
+            raise _requests.exceptions.Timeout("timed out")
+
+        monkeypatch.setattr(_ft.requests, "get", fake_get)
+        result = _ft.fetch_trends()
+        assert result is None
+        assert call_count == _ft.MAX_ATTEMPTS
+
+    # -----------------------------------------------------------------------
+    # 5xx on all attempts → None, called MAX_ATTEMPTS times
+    # -----------------------------------------------------------------------
+    def test_5xx_all_attempts_returns_none(self, monkeypatch, tmp_path):
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setattr(_ft.time, "sleep", lambda _: None)
+
+        call_count = 0
+
+        def fake_get(*args, **kwargs):
+            nonlocal call_count
+            call_count += 1
+            return _FakeResponse(500)
+
+        monkeypatch.setattr(_ft.requests, "get", fake_get)
+        result = _ft.fetch_trends()
+        assert result is None
+        assert call_count == _ft.MAX_ATTEMPTS
