@@ -42,6 +42,8 @@ HTTP 4xx 時はリトライせず即座に `None` を返す。
 | 接続エラー（`ConnectionError`）| エラーログ → リトライ（最大 `MAX_ATTEMPTS` 回） |
 | HTTP 5xx（サーバエラー）| エラーログ → リトライ（最大 `MAX_ATTEMPTS` 回） |
 | HTTP 4xx（クライアントエラー）| エラーログ → 即リトライなし → `None` 返却 |
+| `.trend-link` が0件（セレクタ変更）| エラーログ → ファイル書き込みせず `None` 返却 |
+| パース/保存中の予期せぬ例外 | エラーログ → `None` 返却（クラッシュしない） |
 | 全試行失敗 | `None` 返却 |
 | `.trend-data-container` 未検出 | stderr に出力 → `None` 返却 |
 
