@@ -248,6 +248,7 @@ class TestGeneratePost:
 
 import requests as _requests  # noqa: E402 — used only for fake classes below
 import fetch_trends as _ft    # noqa: E402
+import generate_post as _gp  # noqa: E402
 
 
 class _FakeResponse:
@@ -383,3 +384,114 @@ class TestFetchResilience:
         result = _ft.fetch_trends()
         assert result is None
         assert call_count == _ft.MAX_ATTEMPTS
+
+    # -----------------------------------------------------------------------
+    # Fix A: container present but zero trend-link → None, no file written
+    # -----------------------------------------------------------------------
+    def test_empty_trends_returns_none_no_file(self, monkeypatch, tmp_path):
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setattr(_ft.time, "sleep", lambda _: None)
+        html = b'<html><body><div class="trend-data-container"></div></body></html>'
+        monkeypatch.setattr(_ft.requests, "get", lambda *a, **k: _FakeResponse(200, html))
+        result = _ft.fetch_trends()
+        assert result is None
+        files = list((tmp_path / "trends_data").glob("*.json")) if (tmp_path / "trends_data").exists() else []
+        assert files == [], "No JSON file should be written on empty result"
+
+    # -----------------------------------------------------------------------
+    # Fix A/success: >20 trend-links → exactly 20 saved, correct keys
+    # -----------------------------------------------------------------------
+    def test_success_caps_at_20_and_writes_file(self, monkeypatch, tmp_path):
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setattr(_ft.time, "sleep", lambda _: None)
+        links = b"".join(b'<a class="trend-link">kw</a>' for _ in range(25))
+        html = b'<html><body><div class="trend-data-container">' + links + b'</div></body></html>'
+        monkeypatch.setattr(_ft.requests, "get", lambda *a, **k: _FakeResponse(200, html))
+        result = _ft.fetch_trends()
+        assert result is not None
+        assert len(result["top_trends"]) == 20
+        assert set(result.keys()) == {"timestamp", "top_trends", "long_running"}
+        files = list((tmp_path / "trends_data").glob("trends_*.json"))
+        assert len(files) == 1
+        saved = json.loads(files[0].read_text(encoding="utf-8"))
+        assert len(saved["top_trends"]) == 20
+
+    # -----------------------------------------------------------------------
+    # Fix B: parse-level exception → None (no crash)
+    # -----------------------------------------------------------------------
+    def test_parse_exception_returns_none(self, monkeypatch, tmp_path):
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setattr(_ft.time, "sleep", lambda _: None)
+        monkeypatch.setattr(_ft.requests, "get", lambda *a, **k: _FakeResponse(200, _MINIMAL_HTML))
+        def boom(*a, **k):
+            raise RuntimeError("parse blew up")
+        monkeypatch.setattr(_ft, "BeautifulSoup", boom)
+        result = _ft.fetch_trends()
+        assert result is None
+
+
+# ===========================================================================
+# generate_post.py — Claude API path (Fix C: was entirely uncovered)
+# ===========================================================================
+
+
+class _FakeBlock:
+    def __init__(self, text):
+        self.type = "text"
+        self.text = text
+
+
+class _FakeUsage:
+    input_tokens = 10
+    output_tokens = 20
+
+
+class _FakeMessage:
+    def __init__(self, text):
+        self.content = [_FakeBlock(text)]
+        self.usage = _FakeUsage()
+
+
+def _make_fake_anthropic(reply_text):
+    class _FakeMessages:
+        def create(self, **kwargs):
+            return _FakeMessage(reply_text)
+
+    class _FakeAnthropic:
+        def __init__(self, *args, **kwargs):
+            self.messages = _FakeMessages()
+
+    return _FakeAnthropic
+
+
+@pytest.mark.skipif(not _gp._ANTHROPIC_AVAILABLE, reason="anthropic package not installed")
+class TestGenerateWithClaude:
+    ITEM = {"keyword": "ラーメン", "category": "グルメ", "affiliate_score": 8}
+
+    def _setup(self, monkeypatch, tmp_path, reply_text):
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key")
+        monkeypatch.setattr(_gp, "_ANTHROPIC_AVAILABLE", True)
+        monkeypatch.setattr(_gp._anthropic, "Anthropic", _make_fake_anthropic(reply_text))
+
+    def test_valid_json_marks_claude_api(self, monkeypatch, tmp_path):
+        self._setup(monkeypatch, tmp_path, '{"caption": "テスト本文です", "hashtags": ["#a", "#b"]}')
+        post = _gp.generate_post(dict(self.ITEM), rank=1)
+        assert post["generated_by"] == "claude_api"
+        assert "#a" in post["hashtags"]
+
+    def test_bad_json_falls_back_to_template(self, monkeypatch, tmp_path):
+        self._setup(monkeypatch, tmp_path, "これはJSONではありません")
+        post = _gp.generate_post(dict(self.ITEM), rank=1)
+        assert post["generated_by"] == "template"
+
+    def test_missing_field_falls_back_to_template(self, monkeypatch, tmp_path):
+        self._setup(monkeypatch, tmp_path, '{"caption": "本文だけでhashtagsが無い"}')
+        post = _gp.generate_post(dict(self.ITEM), rank=1)
+        assert post["generated_by"] == "template"
+
+    def test_no_api_key_returns_none_directly(self, monkeypatch, tmp_path):
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+        monkeypatch.setattr(_gp, "_ANTHROPIC_AVAILABLE", True)
+        assert _gp._generate_with_claude("ラーメン", "グルメ", 8) is None

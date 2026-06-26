@@ -70,31 +70,38 @@ def fetch_trends() -> dict | None:
     if response is None:
         return None
 
-    content = response.content.decode("utf-8", errors="replace")
-    soup = BeautifulSoup(content, "html.parser")
+    try:
+        content = response.content.decode("utf-8", errors="replace")
+        soup = BeautifulSoup(content, "html.parser")
 
-    container = soup.select_one(".trend-data-container")
-    if container is None:
-        _log("トレンドデータが見つかりません（ページ構造が変わった可能性があります）", "ERROR")
+        container = soup.select_one(".trend-data-container")
+        if container is None:
+            _log("トレンドデータが見つかりません（ページ構造が変わった可能性があります）", "ERROR")
+            return None
+
+        trends = [a.get_text(strip=True) for a in container.select(".trend-link")]
+        if not trends:
+            _log("トレンドリンクが0件 — セレクタ変更の可能性。ファイルは書き込みません", "ERROR")
+            return None
+        long_trends = [s.get_text(strip=True) for s in soup.select(".trend-stats-container li")[:5]]
+
+        timestamp = datetime.now().strftime("%Y%m%d_%H%M")
+        data = {
+            "timestamp": timestamp,
+            "top_trends": trends[:20],
+            "long_running": long_trends,
+        }
+
+        os.makedirs("trends_data", exist_ok=True)
+        path = f"trends_data/trends_{timestamp}.json"
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False, indent=2)
+
+        _log(f"完了: {len(trends)}件保存 → {path}")
+        return data
+    except Exception as e:
+        _log(f"パース/保存中に予期せぬエラー: {e} — None を返します", "ERROR")
         return None
-
-    trends = [a.get_text(strip=True) for a in container.select(".trend-link")]
-    long_trends = [s.get_text(strip=True) for s in soup.select(".trend-stats-container li")[:5]]
-
-    timestamp = datetime.now().strftime("%Y%m%d_%H%M")
-    data = {
-        "timestamp": timestamp,
-        "top_trends": trends[:20],
-        "long_running": long_trends,
-    }
-
-    os.makedirs("trends_data", exist_ok=True)
-    path = f"trends_data/trends_{timestamp}.json"
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, indent=2)
-
-    _log(f"完了: {len(trends)}件保存 → {path}")
-    return data
 
 
 if __name__ == "__main__":
