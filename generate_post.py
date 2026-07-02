@@ -309,7 +309,7 @@ def main() -> None:
 
     # サマリー表示 & ログ
     _log(f"生成完了: {len(posts)}件 → {out_path}")
-    print(f"\n--- 投稿文生成完了 ---")
+    print("\n--- 投稿文生成完了 ---")
     print(f"生成日時    : {output['generated_at']}")
     print(f"対象アカウント: {output['account']}")
     print(f"投稿数      : {len(posts)}")

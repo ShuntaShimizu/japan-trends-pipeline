@@ -130,10 +130,10 @@ def main() -> None:
         json.dump(result, f, ensure_ascii=False, indent=2)
 
     _log(f"分析完了: {len(result['keywords'])}件 → {out_path}")
-    print(f"\n--- 分析結果サマリー ---")
+    print("\n--- 分析結果サマリー ---")
     print(f"キーワード数: {len(result['keywords'])}")
     print(f"カテゴリ内訳: {result['category_summary']}")
-    print(f"\nアフィリエイト上位5件:")
+    print("\nアフィリエイト上位5件:")
     for item in result["top_affiliate"]:
         print(f"  [{item['affiliate_score']:2d}] {item['keyword']} ({item['category']})")
     print(f"\n保存完了 → {out_path}")
