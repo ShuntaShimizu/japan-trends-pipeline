@@ -22,10 +22,16 @@ jobs:
           python-version: ${{ matrix.python-version }}
 
       - name: Install dependencies
-        run: pip install -r requirements.txt pytest
+        run: pip install -r requirements.txt -r requirements-optional.txt pytest
 
       - name: Syntax check
         run: python -m py_compile fetch_trends.py analyze_trends.py generate_post.py
+
+      - name: Install ruff
+        run: pip install ruff
+
+      - name: Lint (ruff)
+        run: ruff check .
 
       - name: Run tests
         run: pytest -v

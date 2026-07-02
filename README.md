@@ -114,6 +114,7 @@ Requires **Python 3.10+** (the code uses `X | None` type syntax).
 
 ```bash
 pip install -r requirements.txt
+pip install -r requirements-optional.txt   # optional: enables Claude API caption generation
 ```
 
 Configuration is via environment variables (all optional):
@@ -200,6 +201,7 @@ Python 3.10 以上。
 
 ```bash
 pip install -r requirements.txt
+pip install -r requirements-optional.txt   # 任意: Claude APIでの投稿文生成を有効化
 ```
 
 環境変数（いずれも任意）:
